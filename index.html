@@ -535,7 +535,7 @@ async function loadSharedPicks() {
       name: row.player_name,
       number: sharedNumber,
       squareIndex: Number(row.square_index),
-      auto: Boolean(row.auto_assigned)
+      auto: false
     });
   }
 
@@ -555,7 +555,7 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks-v4')
+  sb.channel('mnf-board-picks-v5')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mnf_board_picks' }, async () => {
       await loadSharedPicks();
     })
@@ -563,7 +563,7 @@ function subscribeSharedPicks() {
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v4-unique-0-9";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v5-manual-picks-only";
 
 function defaultState() {
   return games.map((_, gameIndex) => ({
@@ -600,7 +600,7 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board-v4";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v5";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
@@ -696,7 +696,6 @@ function buildBoards() {
 
   games.forEach((_,i) => {
     applyHomeTeamTheme(i);
-    autoAssignIfNeeded(i);
     renderBoard(i);
   });
 }
@@ -771,13 +770,13 @@ function renderBoard(i) {
   document.getElementById(`status-${i}`).textContent =
     !unlocked
       ? weekLockMessage(i)
-      : s.autoAssigned
-        ? 'Kickoff has passed — any players who had not picked were auto-assigned to the remaining squares.'
-        : (remaining ? `${remaining} square${remaining===1?'':'s'} available • One square per listed player` : 'All 10 squares have been picked!');
+      : (remaining
+          ? `${remaining} square${remaining===1?'':'s'} available • One square per listed player`
+          : 'All 10 squares have been picked!');
 
   const result = document.getElementById(`results-${i}`);
   result.innerHTML = s.players.length
-    ? s.players.map(p => `<div class="result-row"><span>${escapeHtml(p.name)}${p.auto ? ' (auto-assigned)' : ''}</span><strong>${p.number}</strong></div>`).join('')
+    ? s.players.map(p => `<div class="result-row"><span>${escapeHtml(p.name)}${p.auto ? '' : ''}</span><strong>${p.number}</strong></div>`).join('')
     : '<div class="empty">No picks yet.</div>';
   renderPayout(i);
 }
@@ -1016,7 +1015,6 @@ async function openModal(gameIndex, squareIndex) {
     alert(weekLockMessage(gameIndex));
     return;
   }
-  autoAssignIfNeeded(gameIndex);
   if (state[gameIndex].picked[squareIndex]) return;
   if (hasKickedOff(gameIndex)) {
     renderBoard(gameIndex);
@@ -1065,31 +1063,8 @@ function hasKickedOff(gameIndex) {
 }
 
 async function autoAssignIfNeeded(gameIndex) {
-  const g = games[gameIndex];
-  const s = state[gameIndex];
-  if (!isWeekUnlocked(gameIndex)) return;
-  if (!g.kickoff || s.autoAssigned || !hasKickedOff(gameIndex)) return;
-
-  await loadSharedPicks();
-
-  const assignedNames = new Set(s.players.map(p => p.name.toLowerCase()));
-  const missingPlayers = ALLOWED_PLAYERS.filter(p => !assignedNames.has(p.toLowerCase()));
-  const openSquares = s.picked.map((picked, idx) => picked ? null : idx).filter(idx => idx !== null);
-  const shuffledSquares = shuffleArray(openSquares);
-
-  for (let idx = 0; idx < missingPlayers.length; idx++) {
-    const name = missingPlayers[idx];
-    const squareIndex = shuffledSquares[idx];
-    if (squareIndex === undefined) continue;
-    try {
-      await saveSharedPick(gameIndex, squareIndex, name, s.numbers[squareIndex], true);
-    } catch (_) {
-      // Another viewer may have assigned it first; reload below.
-    }
-  }
-
-  s.autoAssigned = true;
-  await loadSharedPicks();
+  // Manual picks only. Unclaimed squares remain available.
+  return;
 }
 
 document.getElementById('nameInput').addEventListener('keydown', e => {
@@ -1167,7 +1142,6 @@ function clearAllPicks() {
     s.picked = Array(10).fill(false);
     s.players = [];
     s.autoAssigned = false;
-    autoAssignIfNeeded(i);
   });
   saveState();
   games.forEach((_,i)=>renderBoard(i));
@@ -1178,14 +1152,6 @@ function escapeHtml(s) {
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'
   }[c]));
 }
-
-setInterval(() => {
-  games.forEach((_,i) => {
-    const before = state[i].autoAssigned;
-    autoAssignIfNeeded(i);
-    if (!before && state[i].autoAssigned) renderBoard(i);
-  });
-}, 30000);
 
 buildNav();
 buildBoards();
