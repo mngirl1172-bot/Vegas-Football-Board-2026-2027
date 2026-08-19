@@ -378,10 +378,10 @@
 <div class="modal hidden" id="modal" style="display:none;">
   <div class="dialog">
     <button class="close" onclick="closeModal()">×</button>
-    <h2>Enter Your Name</h2>
+    <h2>Confirm Your Pick</h2>
     <p id="modalGame"></p>
-    <input id="nameInput" type="text" maxlength="40" placeholder="Crissy, Cheryl, Karen, Bob, Teri, Cole, Denise, Kellen, Alex, or Ed" autocomplete="name">
-    <button class="control submit" onclick="submitPick()">Reveal My Number</button>
+    <div id="confirmPlayer" style="font-size:18px;font-weight:800;margin:12px 0;"></div>
+    <button class="control submit" onclick="submitPick()">Confirm This Square</button>
   </div>
 </div>
 
@@ -555,7 +555,7 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks-v5')
+  sb.channel('mnf-board-picks-v6')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mnf_board_picks' }, async () => {
       await loadSharedPicks();
     })
@@ -563,7 +563,7 @@ function subscribeSharedPicks() {
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v5-manual-picks-only";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v6-confirm-before-pick";
 
 function defaultState() {
   return games.map((_, gameIndex) => ({
@@ -600,7 +600,7 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board-v5";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v6";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
@@ -1017,7 +1017,7 @@ async function openModal(gameIndex, squareIndex) {
   }
   if (state[gameIndex].picked[squareIndex]) return;
   if (hasKickedOff(gameIndex)) {
-    renderBoard(gameIndex);
+    alert('This game has already kicked off. New picks are closed.');
     return;
   }
   if (!ensureRegisteredPlayer()) return;
@@ -1025,36 +1025,77 @@ async function openModal(gameIndex, squareIndex) {
   const s = state[gameIndex];
   const alreadyPicked = s.players.some(p => p.name.toLowerCase() === currentPlayer.toLowerCase());
   if (alreadyPicked) {
-    alert(`${currentPlayer} already has a square for ${games[gameIndex].phase==="PRE" ? "Preseason " : ""}Week ${games[gameIndex].week}.`);
+    alert(`${currentPlayer} already has a square for Week ${games[gameIndex].week}.`);
+    return;
+  }
+
+  selected = { gameIndex, squareIndex };
+  const game = games[gameIndex];
+  const modalGame = document.getElementById('modalGame');
+  const confirmPlayer = document.getElementById('confirmPlayer');
+
+  if (modalGame) {
+    modalGame.textContent = `${game.awayTeam || ''}${game.awayTeam ? ' at ' : ''}${game.homeTeam || ''} • Square ${squareIndex + 1}`;
+  }
+  if (confirmPlayer) {
+    confirmPlayer.textContent = `Player: ${currentPlayer}`;
+  }
+
+  const modal = document.getElementById('modal');
+  modal.style.display = 'flex';
+  modal.classList.remove('hidden');
+}
+
+function closeModal() {
+  const modal = document.getElementById('modal');
+  modal.classList.add('hidden');
+  modal.style.display = 'none';
+  selected = null;
+}
+
+async function submitPick() {
+  if (!selected) return;
+  const { gameIndex, squareIndex } = selected;
+
+  if (!ensureRegisteredPlayer()) return;
+  if (state[gameIndex].picked[squareIndex]) {
+    closeModal();
+    await loadSharedPicks();
+    alert('That square was already claimed.');
+    return;
+  }
+
+  const s = state[gameIndex];
+  const alreadyPicked = s.players.some(p => p.name.toLowerCase() === currentPlayer.toLowerCase());
+  if (alreadyPicked) {
+    closeModal();
+    alert(`${currentPlayer} already has a square for Week ${games[gameIndex].week}.`);
     return;
   }
 
   try {
     await saveSharedPick(gameIndex, squareIndex, currentPlayer, s.numbers[squareIndex], false);
     s.picked[squareIndex] = true;
-    s.players.push({name: currentPlayer, number:s.numbers[squareIndex], squareIndex, auto:false});
+    s.players.push({
+      name: currentPlayer,
+      number: s.numbers[squareIndex],
+      squareIndex,
+      auto: false
+    });
     saveState();
+    closeModal();
     renderBoard(gameIndex);
   } catch (err) {
     console.warn('Pick save failed', err);
+    closeModal();
+    await loadSharedPicks();
     const msg = String(err?.message || err || '');
     if (msg.toLowerCase().includes('duplicate') || msg.includes('23505')) {
-      alert('That square was just claimed by someone else. The board will refresh now.');
+      alert('That square or player was just claimed. The board has refreshed.');
     } else {
       alert(`The pick could not be saved. ${msg ? 'Database message: ' + msg : 'Please refresh and try again.'}`);
     }
-    await loadSharedPicks();
   }
-}
-
-function closeModal() {
-  document.getElementById('modal').classList.add('hidden');
-  selected = null;
-}
-
-async function submitPick() {
-  // Registration-based picking no longer uses the name-entry modal.
-  return;
 }
 
 function hasKickedOff(gameIndex) {
@@ -1067,9 +1108,6 @@ async function autoAssignIfNeeded(gameIndex) {
   return;
 }
 
-document.getElementById('nameInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') submitPick();
-});
 document.getElementById('modal').addEventListener('click', e => {
   if (e.target.id === 'modal') closeModal();
 });
