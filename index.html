@@ -509,10 +509,9 @@ function ensureRegisteredPlayer() {
 const SUPABASE_URL = "https://hlgnmfrzdhyvpwrkwiha.supabase.co";
 const SUPABASE_KEY = "sb_publishable_2i9Lyx7QsYmZ_dzhTl7jAA_Wu3IBBnh";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const DB_GAME_OFFSET = 1000; // fresh MNF namespace; avoids stale/test pick collisions
 
 async function loadSharedPicks() {
-  const { data, error } = await sb.from('board_picks').select('*').gte('game_index', DB_GAME_OFFSET).lt('game_index', DB_GAME_OFFSET + games.length).order('created_at');
+  const { data, error } = await sb.from('mnf_board_picks').select('*').order('created_at');
   if (error) {
     console.warn('Could not load shared picks', error);
     return;
@@ -525,7 +524,7 @@ async function loadSharedPicks() {
   });
 
   for (const row of data || []) {
-    const localGameIndex = Number(row.game_index) - DB_GAME_OFFSET;
+    const localGameIndex = Number(row.game_index);
     const s = state[localGameIndex];
     if (!s) continue;
     // Keep the number saved with the shared pick so every viewer sees the same picked number.
@@ -544,8 +543,8 @@ async function loadSharedPicks() {
 }
 
 async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned=false) {
-  const { error } = await sb.from('board_picks').insert({
-    game_index: gameIndex + DB_GAME_OFFSET,
+  const { error } = await sb.from('mnf_board_picks').insert({
+    game_index: gameIndex,
     square_index: squareIndex,
     player_name: name,
     number: Number(number),
@@ -555,15 +554,15 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks-v2')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'board_picks' }, async () => {
+  sb.channel('mnf-board-picks-v3')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'mnf_board_picks' }, async () => {
       await loadSharedPicks();
     })
     .subscribe();
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v2-clean";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v3-dedicated-table";
 
 function defaultState() {
   return games.map(() => ({
@@ -595,7 +594,7 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board-v2";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v3";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
@@ -1044,7 +1043,7 @@ async function openModal(gameIndex, squareIndex) {
     if (msg.toLowerCase().includes('duplicate') || msg.includes('23505')) {
       alert('That square was just claimed by someone else. The board will refresh now.');
     } else {
-      alert('The pick could not be saved. Please refresh and try again.');
+      alert(`The pick could not be saved. ${msg ? 'Database message: ' + msg : 'Please refresh and try again.'}`);
     }
     await loadSharedPicks();
   }
