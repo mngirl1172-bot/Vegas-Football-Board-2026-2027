@@ -340,7 +340,7 @@
 
 <header>
   <h1>🏈 Monday Night Football Pick a Square!</h1>
-  <p class="subtitle">Pick one square for each Monday Night Football game. Every board has all 10 digits (0–9), used once. Unclaimed player picks are auto-assigned after kickoff. Winning numbers are based on halftime and final score digits.</p>
+  <p class="subtitle">Pick one square for each Monday Night Football game. Every board has all 10 digits (0–9), used once. Unclaimed squares remain open until manually picked. Winning numbers are based on halftime and final score digits.</p>
   <div class="identity-bar">
     <span>You are: <strong id="currentPlayerName">Not registered</strong></span>
     <button onclick="openPlayerRegistration()">Change player</button>
@@ -354,7 +354,9 @@
   <button class="control secondary" onclick="openAdminReset()">🔒 Admin Reset This Page</button>
 </div>
 <p class="footer-note">
-  One square per registered player each Monday Night Football game. Every board contains all 10 digits from 0–9 exactly once. Unclaimed player picks are auto-assigned after kickoff. Halftime and final winners are determined by adding the last digit of each team's score and using the last digit of that total. Each claimed square adds $2 to the pot; if the winning number belongs to no player, the pot rolls into the next Monday night game. Picks sync through the same Supabase project using a separate Monday Night Football game-index range so they do not mix with the Vikings board. Live scores are checked from the NFL scoreboard feed when available; manual score entry remains available.
+  Manual picks only. A square is not assigned until a registered player taps it and confirms the pick.
+  One square per player per Monday Night Football game. Unclaimed squares remain open and are never auto-assigned.
+  Every board contains the digits 0–9 exactly once. Each claimed square costs $2. There is no rollover.
 </p>
 
 <div class="modal hidden" id="playerModal">
@@ -555,7 +557,7 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks-v6')
+  sb.channel('mnf-board-picks-v7')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mnf_board_picks' }, async () => {
       await loadSharedPicks();
     })
@@ -563,7 +565,7 @@ function subscribeSharedPicks() {
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v6-confirm-before-pick";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v7-manual-only-fixed";
 
 function defaultState() {
   return games.map((_, gameIndex) => ({
@@ -600,7 +602,7 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board-v6";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v7";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
@@ -1003,7 +1005,6 @@ function showBoard(i) {
   activeBoard = i;
   localStorage.setItem(ACTIVE_BOARD_KEY, String(i));
   syncGameScore(i);
-  autoAssignIfNeeded(i);
   document.querySelectorAll('.board').forEach((b,n)=>b.classList.toggle('active',n===i));
   buildNav();
   renderBoard(i);
@@ -1104,7 +1105,7 @@ function hasKickedOff(gameIndex) {
 }
 
 async function autoAssignIfNeeded(gameIndex) {
-  // Manual picks only. Unclaimed squares remain available.
+  // Manual-only board: never assign a square automatically.
   return;
 }
 
