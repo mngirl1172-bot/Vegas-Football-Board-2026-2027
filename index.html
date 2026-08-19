@@ -659,16 +659,13 @@ function buildBoards() {
         add those two digits together, then use the last digit of that total as the winning number.
         <div class="winner-example">
           Example: Away 17, Home 13 → 7 + 3 = 10 → winning number is <strong>0</strong>.<br>
-          <strong>💰 Pot Rollover:</strong> If the winning number is not one of the numbers on that week's board,
-          there is no winner and the pot rolls over to the next week.
+          <strong>💰 No Rollover:</strong> If there is no matching claimed number, there is no payout for that result.
         </div>
       </div>
       <div class="payout-box">
         <h3>💵 Payout Calculator</h3>
         <div>Each claimed square = <strong>$2</strong>. Each board uses all 10 digits from 0–9 exactly once.</div>
         <div>Current pot: <strong id="pot-${i}">$0.00</strong></div>
-        <div>Rollover entering this game: <strong id="rollover-in-${i}">$0.00</strong></div>
-
         <div style="margin-top:12px;"><strong>Halftime score</strong></div>
         <div class="score-grid">
           <input id="half-away-${i}" type="number" min="0" placeholder="${g.away}">
@@ -876,15 +873,9 @@ function paidSquareCount(i) {
   return state[i].picked.filter(Boolean).length;
 }
 
-function rolloverInto(i) {
-  if (i === 0) return Number(state[i].rolloverIn || 0);
-  const prev = state[i - 1];
-  return prev.finalResult ? Number(prev.finalResult.rolloverOut || 0) : Number(state[i].rolloverIn || 0);
-}
+function rolloverInto(i) { return 0; }
 
-function totalPot(i) {
-  return paidSquareCount(i) * 2 + rolloverInto(i);
-}
+function totalPot(i) { return paidSquareCount(i) * 2; }
 
 function winningNumberFromScores(awayScore, homeScore) {
   return ((Math.abs(Number(awayScore)) % 10) + (Math.abs(Number(homeScore)) % 10)) % 10;
@@ -921,13 +912,12 @@ function calculatePayout(i, period) {
         winners: [],
         payoutEach: 0,
         pot,
-        rolloverOut: pot
+        rolloverOut: 0
       };
 
   if (period === 'half') state[i].halfResult = result;
   if (period === 'final') {
     state[i].finalResult = result;
-    if (i + 1 < state.length) state[i + 1].rolloverIn = result.rolloverOut;
   }
 
   saveState();
@@ -972,7 +962,7 @@ function renderPayout(i) {
     if (halfEl) {
       const detail = half.winners.length
         ? `Winner${half.winners.length > 1 ? 's' : ''}: <strong>${half.winners.map(escapeHtml).join(', ')}</strong><br>Payout: <strong>$${half.payoutEach.toFixed(2)}${half.winners.length > 1 ? ' each' : ''}</strong>`
-        : `No matching number on the board.<br><strong>Rollover pot: $${half.rolloverOut.toFixed(2)}</strong>`;
+        : `No matching claimed number. <strong>No payout.</strong>`;
       halfEl.innerHTML = `Winning number: <strong>${half.winningNumber}</strong><br>${detail}`;
     }
     if (halfWinnerEl) {
@@ -980,8 +970,7 @@ function renderPayout(i) {
         ? `<div class="big-winner">${half.winners.map(escapeHtml).join(', ')}</div>
            Winning number: <strong>${half.winningNumber}</strong><br>
            Payout: <strong>$${half.payoutEach.toFixed(2)}${half.winners.length > 1 ? ' each' : ''}</strong>`
-        : `No halftime winner for number <strong>${half.winningNumber}</strong>.<br>
-           Rollover pot: <strong>$${half.rolloverOut.toFixed(2)}</strong>`;
+        : `No halftime winner for number <strong>${half.winningNumber}</strong>.<br><strong>No payout.</strong>`;
     }
     const hv = document.getElementById(`half-away-${i}`);
     const ho = document.getElementById(`half-home-${i}`);
@@ -994,8 +983,8 @@ function renderPayout(i) {
     const finalWinnerEl = document.getElementById(`final-winner-${i}`);
     if (finalEl) {
       const detail = final.winners.length
-        ? `Winner${final.winners.length > 1 ? 's' : ''}: <strong>${final.winners.map(escapeHtml).join(', ')}</strong><br>Payout: <strong>$${final.payoutEach.toFixed(2)}${final.winners.length > 1 ? ' each' : ''}</strong><br>Rollover to next game: <strong>$0.00</strong>`
-        : `No matching number on the board.<br><strong>Rollover to next game: $${final.rolloverOut.toFixed(2)}</strong>`;
+        ? `Winner${final.winners.length > 1 ? 's' : ''}: <strong>${final.winners.map(escapeHtml).join(', ')}</strong><br>Payout: <strong>$${final.payoutEach.toFixed(2)}${final.winners.length > 1 ? ' each' : ''}</strong>`
+        : `No matching claimed number. <strong>No payout.</strong>`;
       finalEl.innerHTML = `Winning number: <strong>${final.winningNumber}</strong><br>${detail}`;
     }
     if (finalWinnerEl) {
@@ -1003,8 +992,7 @@ function renderPayout(i) {
         ? `<div class="big-winner">${final.winners.map(escapeHtml).join(', ')}</div>
            Winning number: <strong>${final.winningNumber}</strong><br>
            Final payout: <strong>$${final.payoutEach.toFixed(2)}${final.winners.length > 1 ? ' each' : ''}</strong>`
-        : `No final winner for number <strong>${final.winningNumber}</strong>.<br>
-           Rollover to next game: <strong>$${final.rolloverOut.toFixed(2)}</strong>`;
+        : `No final winner for number <strong>${final.winningNumber}</strong>.<br><strong>No payout.</strong>`;
     }
     const fv = document.getElementById(`final-away-${i}`);
     const fo = document.getElementById(`final-home-${i}`);
@@ -1144,7 +1132,7 @@ function confirmAdminReset() {
     picked: Array(10).fill(false),
     players: [],
     autoAssigned: false,
-    rolloverIn: state[activeBoard].rolloverIn || 0,
+    rolloverIn: 0,
     halfResult: null,
     finalResult: null
   };
