@@ -380,7 +380,7 @@
     <button class="close" onclick="closeModal()">×</button>
     <h2>Enter Your Name</h2>
     <p id="modalGame"></p>
-    <input id="nameInput" type="text" maxlength="40" placeholder="Crissy, Cheryl, Karen, Bob, Terri, Cole, Denise, Kellen, Alex, or Ed" autocomplete="name">
+    <input id="nameInput" type="text" maxlength="40" placeholder="Crissy, Cheryl, Karen, Bob, Teri, Cole, Denise, Kellen, Alex, or Ed" autocomplete="name">
     <button class="control submit" onclick="submitPick()">Reveal My Number</button>
   </div>
 </div>
@@ -469,7 +469,7 @@ const games = [
   {week:17, date:"Monday, January 4, 2027", time:"7:15 PM CT", away:"Houston Texans", awayAbbr:"HOU", home:"Green Bay Packers", homeAbbr:"GB", kickoff:"2027-01-04T19:15:00-06:00"}
 ];
 
-const ALLOWED_PLAYERS = ["Crissy", "Cheryl", "Karen", "Bob", "Terri", "Cole", "Denise", "Kellen", "Alex", "Ed"];
+const ALLOWED_PLAYERS = ["Crissy", "Cheryl", "Karen", "Bob", "Teri", "Cole", "Denise", "Kellen", "Alex", "Ed"];
 const PLAYER_ID_KEY = "mnf-player-name";
 let currentPlayer = localStorage.getItem(PLAYER_ID_KEY) || null;
 
@@ -527,12 +527,13 @@ async function loadSharedPicks() {
     const localGameIndex = Number(row.game_index);
     const s = state[localGameIndex];
     if (!s) continue;
-    // Keep the number saved with the shared pick so every viewer sees the same picked number.
-    s.numbers[row.square_index] = Number(row.number);
+    // The board layout is deterministic and identical for every viewer.
+    // Shared picks only claim the square; they do not rewrite its number.
+    const sharedNumber = s.numbers[Number(row.square_index)];
     s.picked[row.square_index] = true;
     s.players.push({
       name: row.player_name,
-      number: Number(row.number),
+      number: sharedNumber,
       squareIndex: Number(row.square_index),
       auto: Boolean(row.auto_assigned)
     });
@@ -554,7 +555,7 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks-v3')
+  sb.channel('mnf-board-picks-v4')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mnf_board_picks' }, async () => {
       await loadSharedPicks();
     })
@@ -562,11 +563,11 @@ function subscribeSharedPicks() {
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v3-dedicated-table";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v4-unique-0-9";
 
 function defaultState() {
-  return games.map(() => ({
-    numbers: randomNumbers(),
+  return games.map((_, gameIndex) => ({
+    numbers: boardNumbers(gameIndex),
     picked: Array(10).fill(false),
     players: [],
     autoAssigned: false,
@@ -582,6 +583,11 @@ function loadSavedState() {
     if (!saved) return defaultState();
     const parsed = JSON.parse(saved);
     if (!Array.isArray(parsed) || parsed.length !== games.length) return defaultState();
+    parsed.forEach((s, gameIndex) => {
+      s.numbers = boardNumbers(gameIndex);
+      if (!Array.isArray(s.picked) || s.picked.length !== 10) s.picked = Array(10).fill(false);
+      if (!Array.isArray(s.players)) s.players = [];
+    });
     return parsed;
   } catch (e) {
     return defaultState();
@@ -594,22 +600,16 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board-v3";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v4";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
 }
 
-function randomNumbers() {
-  const digits = [0,1,2,3,4,5,6,7,8,9];
-
-  // Fisher-Yates shuffle, then use all 10 unique digits.
-  for (let i = digits.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [digits[i], digits[j]] = [digits[j], digits[i]];
-  }
-
-  return digits;
+function boardNumbers(gameIndex) {
+  // Deterministic permutation of 0–9.
+  // Because 3 is coprime with 10, this produces every digit exactly once.
+  return Array.from({length: 10}, (_, squareIndex) => (squareIndex * 3 + gameIndex) % 10);
 }
 
 function buildNav() {
@@ -1127,7 +1127,7 @@ function confirmAdminReset() {
   }
 
   state[activeBoard] = {
-    numbers: randomNumbers(),
+    numbers: boardNumbers(activeBoard),
     picked: Array(10).fill(false),
     players: [],
     autoAssigned: false,
@@ -1149,8 +1149,8 @@ document.getElementById('adminModal').addEventListener('click', e => {
 });
 
 function newAllBoards() {
-  state = games.map(() => ({
-    numbers: randomNumbers(),
+  state = games.map((_, gameIndex) => ({
+    numbers: boardNumbers(gameIndex),
     picked: Array(10).fill(false),
     players: [],
     autoAssigned: false,
