@@ -509,7 +509,7 @@ function ensureRegisteredPlayer() {
 const SUPABASE_URL = "https://hlgnmfrzdhyvpwrkwiha.supabase.co";
 const SUPABASE_KEY = "sb_publishable_2i9Lyx7QsYmZ_dzhTl7jAA_Wu3IBBnh";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const DB_GAME_OFFSET = 100; // keeps MNF picks separate from the Vikings board in the existing table
+const DB_GAME_OFFSET = 1000; // fresh MNF namespace; avoids stale/test pick collisions
 
 async function loadSharedPicks() {
   const { data, error } = await sb.from('board_picks').select('*').gte('game_index', DB_GAME_OFFSET).lt('game_index', DB_GAME_OFFSET + games.length).order('created_at');
@@ -555,7 +555,7 @@ async function saveSharedPick(gameIndex, squareIndex, name, number, autoAssigned
 }
 
 function subscribeSharedPicks() {
-  sb.channel('mnf-board-picks')
+  sb.channel('mnf-board-picks-v2')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'board_picks' }, async () => {
       await loadSharedPicks();
     })
@@ -563,7 +563,7 @@ function subscribeSharedPicks() {
 }
 
 
-const STORAGE_KEY = "mnf-2026-2027-board-state-v1";
+const STORAGE_KEY = "mnf-2026-2027-board-state-v2-clean";
 
 function defaultState() {
   return games.map(() => ({
@@ -595,7 +595,7 @@ function saveState() {
 
 let state = loadSavedState();
 let selected = null;
-const ACTIVE_BOARD_KEY = "mnf-active-board";
+const ACTIVE_BOARD_KEY = "mnf-active-board-v2";
 let activeBoard = Number(localStorage.getItem(ACTIVE_BOARD_KEY) || 0);
 if (!Number.isInteger(activeBoard) || activeBoard < 0 || activeBoard >= games.length) {
   activeBoard = 0;
@@ -1051,7 +1051,13 @@ async function openModal(gameIndex, squareIndex) {
     saveState();
     renderBoard(gameIndex);
   } catch (err) {
-    alert('That square or player was just claimed by someone else. The board will refresh now.');
+    console.warn('Pick save failed', err);
+    const msg = String(err?.message || err || '');
+    if (msg.toLowerCase().includes('duplicate') || msg.includes('23505')) {
+      alert('That square was just claimed by someone else. The board will refresh now.');
+    } else {
+      alert('The pick could not be saved. Please refresh and try again.');
+    }
     await loadSharedPicks();
   }
 }
